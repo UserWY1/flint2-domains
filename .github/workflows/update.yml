@@ -1,0 +1,73 @@
+
+name: Update Flint 2 domains
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download and merge lists
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BASE="https://raw.githubusercontent.com/itdoginfo/allow-domains/main"
+
+          LISTS=(
+            "Russia/inside-raw.lst"
+            "Services/telegram.lst"
+            "Services/google_ai.lst"
+            "Subnets/IPv4/telegram.lst"
+            "Subnets/IPv4/meta.lst"
+            "Subnets/IPv4/discord.lst"
+            "Subnets/IPv4/twitter.lst"
+            "Subnets/IPv4/google_meet.lst"
+          )
+
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+
+          for LIST in "${LISTS[@]}"; do
+            echo "Downloading $LIST"
+            curl -fsSL --retry 3 "$BASE/$LIST" -o "$TMP/list"
+            test -s "$TMP/list"
+            cat "$TMP/list" >> "$TMP/merged"
+            printf '\n' >> "$TMP/merged"
+          done
+
+          tr -d '\r' < "$TMP/merged" \
+            | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | tr '[:upper:]' '[:lower:]' \
+            | sed '/^$/d; /^\./d' \
+            | LC_ALL=C sort -u > "$TMP/domains.txt"
+
+          test -s "$TMP/domains.txt"
+          mv "$TMP/domains.txt" domains.txt
+
+          echo "Total entries:"
+          wc -l domains.txt
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add domains.txt
+
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Update Flint 2 domains"
+            git push
+          fi
